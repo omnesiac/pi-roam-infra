@@ -7,6 +7,7 @@ import * as Alchemist from 'alchemy/Alchemist';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import { expectedAccount, selectNetwork, settings, verifyImage } from './config.ts';
+import { deployment } from './target.ts';
 import type { Inputs } from './stack.ts';
 
 if (process.env.AWS_ACCESS_KEY_ID || process.env.AWS_ACCOUNT_ID || process.env.CI) {
@@ -29,7 +30,8 @@ export function awsJson(profile: string, ...args: string[]) {
 
 /** The everyday profile reads; the role profile writes. Neither may be root. */
 export const readProfile = process.env.AWS_PROFILE || 'default';
-export const deployProfile = 'pi-roam-deploy';
+export const deployProfile = process.env.PI_ROAM_DEPLOY_PROFILE || 'pi-roam-deploy';
+export const target = deployment(process.env.PI_ROAM_INSTANCE);
 
 export function requireIdentity(profile: string, suffix: RegExp) {
   const { Account, Arn } = awsJson(profile, 'sts', 'get-caller-identity');
@@ -72,7 +74,7 @@ export function discover(): Inputs & { rootEncrypted: boolean } {
     image,
     ec2('get-ebs-encryption-by-default').EbsEncryptionByDefault,
   );
-  return { network, imageId, alertEmail: alertEmail(), rootEncrypted };
+  return { deployment: target, network, imageId, alertEmail: target.ownsBudget ? alertEmail() : '', rootEncrypted };
 }
 
 /** Reuse the address of the account's existing budget alerts, so it stays out of Git. */

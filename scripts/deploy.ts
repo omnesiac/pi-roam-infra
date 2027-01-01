@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import * as AWS from '@alchemy.run/aws';
 import * as Alchemist from 'alchemy/Alchemist';
 import * as Effect from 'effect/Effect';
-import { awsJson, deployProfile, discover, requireIdentity, withAlchemy } from '../src/aws.ts';
+import { awsJson, deployProfile, discover, requireIdentity, target, withAlchemy } from '../src/aws.ts';
 import { expectedAccount, settings } from '../src/config.ts';
 import { showPlan } from '../src/show.ts';
 import { piRoamStack } from '../src/stack.ts';
@@ -20,6 +20,8 @@ requireIdentity(deployProfile, new RegExp(`:assumed-role/${settings.deployRole}/
 const { rootEncrypted, ...inputs } = discover();
 if (!rootEncrypted) throw new Error('The root disk would not be encrypted. Nothing changed.');
 
+console.log(`Deployment: PiRoam/${target.stage}, ${settings.zone}, server ${target.server}`);
+if (!target.ownsBudget) console.log('Named deployment: no new budget alerts. Check your account budget.');
 const stateBucket = `alchemy-state-${expectedAccount()}-${settings.region}-an`;
 const { Buckets = [] } = awsJson(deployProfile, 's3api', 'list-buckets');
 if (!Buckets.some((b: { Name: string }) => b.Name === stateBucket)) {
@@ -35,7 +37,7 @@ const output = await withAlchemy(
     const diff = yield* Alchemist.plan({
       stack: piRoamStack(inputs, AWS.state({ backend: 's3' })),
       operation: 'deploy',
-      stage: 'live',
+      stage: target.stage,
       profile: 'pi-roam',
     });
     showPlan(diff);

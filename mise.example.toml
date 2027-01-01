@@ -1,7 +1,11 @@
 # Copy to mise.local.toml, which Git ignores, and fill in your own values.
 [env]
 PI_ROAM_AWS_ACCOUNT_ID = ""        # required: 12 digits; the scripts refuse any other account
-PI_ROAM_SERVER_NAME = "pi-roam"    # host name, also in Tailscale
+# Leave unset for the original deployment. A different value means a DIFFERENT server and disk.
+# PI_ROAM_INSTANCE = "lab"         # 1-40 lowercase letters, digits or hyphens; start with a letter
+# PI_ROAM_SERVER_NAME = "pi-roam"  # defaults to pi-roam or pi-roam-<instance>; unique on your tailnet
+# AWS_PROFILE = "default"
+# PI_ROAM_DEPLOY_PROFILE = "pi-roam-deploy"
 
 # Optional: install only these third-party plugins (default: none). Also available: voice.
 # PI_ROAM_PLUGINS_ENABLED = "commit-viewer,subscription-usage"

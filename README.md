@@ -40,12 +40,39 @@ cp mise.example.toml mise.local.toml   # then fill in your AWS account number
 The scripts refuse to touch any other AWS account. A test fails if an account number, resource ID,
 Tailscale address or email address ends up in a file Git would publish.
 
+## Multiple servers, including in the same account and region
+
+Keep a separate checkout and ignored `mise.local.toml` per deployment on each admin machine.
+On a second laptop clone the same reviewed revision, configure the same account, region, zone,
+image and instance selector, and sign in locally. Use `AWS_PROFILE` and `PI_ROAM_DEPLOY_PROFILE`
+for machine-specific read and write profile names. Don't copy credentials or local state. For a
+**new** instance add these entries under `[env]` (replace any existing hostname entry):
+
+```toml
+PI_ROAM_INSTANCE = "lab"
+PI_ROAM_SERVER_NAME = "pi-roam-lab"  # optional; defaults to pi-roam-<instance>
+```
+
+- Leave `PI_ROAM_INSTANCE` **unset** on existing deployments, even if you previously customized
+  `PI_ROAM_SERVER_NAME`. This keeps `PiRoam/live`, the original tags, budget and first-boot bytes.
+  A selector is a permanent identity, not a rename: changing it targets a different server and disk,
+  potentially creating another bill. Empty strings are refused. Check the printed stage before approving.
+- The example uses Alchemy stage `live-lab` in the same regional S3 state store with the same KMS key.
+  It creates a separate server, firewall, protected disk, attachment and snapshot policy. Do not copy
+  the disk's `Backup` tag to other volumes; the policy selects by that tag. Don't deploy concurrently
+  from multiple machines. This separation is not an IAM access boundary.
+- Only the original unnamed deployment manages the account-wide budget. Named deployments create
+  **no budget**. Review total costs and configure alerts separately if needed. Use only one unnamed
+  deployment per account. IAM roles are shared: don't repeat IAM setup for each server. Its inline
+  policy covers one region; rerunning it for another region replaces that grant, not adds to it.
+  Have an administrator review multi-region permissions before expanding beyond one region.
+
 ## Commands
 
 ```sh
 mise install && mise exec -- npm ci --ignore-scripts
 mise run check    # offline: types, shell lint, planner, disk-safety and publishing tests
-mise run plan     # read-only AWS preview from empty state; always shows six creates
+mise run plan     # read-only AWS preview from empty state; six creates (five if named)
 mise run deploy   # COSTS MONEY: shows the live plan and asks first
 mise run join     # the link that approves a new server into Tailscale
 mise run setup    # set up or update the server
@@ -81,8 +108,12 @@ Changes reach `main` only through a pull request the owner approves. Read a pull
 5. `mise run join`, open the link and approve the server.
 6. In the [Tailscale console](https://login.tailscale.com/admin/machines), open the new server and choose
    **Disable key expiry**. Otherwise it drops off Tailscale when its key expires.
-7. `PI_ROAM_HOST=pi-roam mise run setup --format-blank-disk`. A new server always joins as `pi-roam`;
-   this renames it to your `PI_ROAM_SERVER_NAME`. Later runs need neither the variable nor the flag.
+7. Every server initially requests `pi-roam`. Enroll one at a time. Check the **new** machine's actual
+   name in Tailscale (it may have a collision suffix). Use that exact name, not an existing server's:
+   `PI_ROAM_HOST=<actual-name> mise run setup --format-blank-disk`. Setup checks the instance ID
+   reported by cloud-init against AWS and selects the tagged disk attached to that instance as `/dev/sdf`.
+   It sets the final hostname; choose a unique name across the whole tailnet. Subsequent runs need
+   neither the override nor the format flag.
    If the write history is still unknown, wait a few minutes for AWS to report it.
 8. `ssh -t root@<server name> pi-roam login --radius`, then approve the code. That prints the browser
    address. If you will share the server, use a **separate Radius organization**: a Radius sign-in can

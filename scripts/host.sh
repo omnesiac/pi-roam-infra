@@ -4,11 +4,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 region=${PI_ROAM_AWS_REGION:-us-west-2}
-name=${PI_ROAM_SERVER_NAME:-pi-roam}
+profile=${PI_ROAM_DEPLOY_PROFILE:-pi-roam-deploy}
+selectors=$(node src/target.ts)
+read -r server_tag disk_tag backup_tag <<< "$selectors"
+name=${PI_ROAM_SERVER_NAME:-$server_tag}
+if [ "$server_tag" != pi-roam ] && [ "$name" = pi-roam ]; then
+  echo 'Choose a unique PI_ROAM_SERVER_NAME or unset it for the instance default.' >&2
+  exit 1
+fi
 host=${PI_ROAM_HOST:-$name}
 [[ $name =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || { echo "PI_ROAM_SERVER_NAME: use a-z, 0-9 and -" >&2; exit 1; }
 [[ ${PI_ROAM_AWS_ACCOUNT_ID:-} =~ ^[0-9]{12}$ ]] || { echo "Set PI_ROAM_AWS_ACCOUNT_ID in mise.local.toml (copy mise.example.toml)" >&2; exit 1; }
-ec2() { aws --profile pi-roam-deploy --region "$region" --output text ec2 "$@"; }
+ec2() { aws --profile "$profile" --region "$region" --output text ec2 "$@"; }
 one() { [[ $1 =~ ^(i|vol)-[a-f0-9]+$ ]] || { echo "Expected exactly one $2, found: ${1:-none}" >&2; exit 1; }; }
 
 # Refuse to format a disk that came from a snapshot or that AWS ever saw a write to.
@@ -25,16 +32,20 @@ never_written() {
 }
 
 right_account() {
-  [ "$(aws --profile pi-roam-deploy --output text sts get-caller-identity --query Account)" = "$PI_ROAM_AWS_ACCOUNT_ID" ] ||
-    { echo "The pi-roam-deploy profile is signed in to another AWS account" >&2; exit 1; }
+  [ "$(aws --profile "$profile" --output text sts get-caller-identity --query Account)" = "$PI_ROAM_AWS_ACCOUNT_ID" ] ||
+    { echo "The deployment profile is signed in to another AWS account" >&2; exit 1; }
+}
+
+find_server() {
+  server=$(ec2 describe-instances --filters "Name=tag:Name,Values=$server_tag" Name=tag:Project,Values=pi-roam \
+    Name=instance-state-name,Values=pending,running --query 'Reservations[].Instances[].InstanceId')
+  one "$server" 'running server'
 }
 
 case ${1:-} in
   join)
     right_account
-    server=$(ec2 describe-instances --filters Name=tag:Name,Values=pi-roam Name=instance-state-name,Values=pending,running \
-      --query 'Reservations[].Instances[].InstanceId')
-    one "$server" 'running server'
+    find_server
     for _ in $(seq 40); do
       link=$(ec2 get-console-output --instance-id "$server" --latest --query Output |
         grep -oE 'https://login\.tailscale\.com/a/[A-Za-z0-9]+' | tail -1) || true
@@ -50,7 +61,10 @@ case ${1:-} in
     # shellcheck source=server/versions.env
     . server/versions.env
     plugins=${PI_ROAM_PLUGINS:-../pi-roam-plugins}
-    volume=$(ec2 describe-volumes --filters Name=tag:Name,Values=pi-roam-data --query 'Volumes[].VolumeId')
+    find_server
+    volume=$(ec2 describe-volumes --filters "Name=tag:Name,Values=$disk_tag" Name=tag:Project,Values=pi-roam \
+      "Name=tag:Backup,Values=$backup_tag" "Name=attachment.instance-id,Values=$server" \
+      Name=attachment.device,Values=/dev/sdf --query 'Volumes[].VolumeId')
     one "$volume" 'data disk'
     case " $* " in *' --format-blank-disk '*) never_written "$volume" ;; esac
     stage=$(mktemp -d)
@@ -67,6 +81,7 @@ case ${1:-} in
     args=$(printf ' %q' "$volume" "$@")
     # shellcheck disable=SC2029
     COPYFILE_DISABLE=1 tar --no-xattrs -C "$stage" -cf - . | ssh "root@$host" "set -e
+      [ \"\$(cat /var/lib/cloud/data/instance-id)\" = '$server' ] || { echo 'Wrong SSH target for selected server' >&2; exit 1; }
       d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; tar -xf - -C \"\$d\" --no-same-owner; \"\$d/setup.sh\"$args < /dev/null"
     ;;
   *) sed -n '2,3s/^# //p' "$0"; exit 2 ;;

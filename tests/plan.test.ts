@@ -8,6 +8,7 @@ import * as Alchemist from 'alchemy/Alchemist';
 import type { CreatedResourceState } from 'alchemy/State';
 import * as Effect from 'effect/Effect';
 import { selectNetwork, settings, verifyImage } from '../src/config.ts';
+import { deployment } from '../src/target.ts';
 import { firstBoot, piRoamStack } from '../src/stack.ts';
 
 // This test file runs in its own process. Supply synthetic credentials and
@@ -35,11 +36,18 @@ globalThis.fetch = async (input, init) => {
   const target = request.headers.get('x-amz-target') ?? '';
   if (target.endsWith('.DescribeBudget')) return json({ __type: 'NotFoundException' }, 400);
   if (target.endsWith('.DescribeBudgets')) return json({ Budgets: [] });
-  const action = new URLSearchParams(await request.text()).get('Action');
+  const params = new URLSearchParams(await request.text());
+  const action = params.get('Action');
   let body;
   switch (action) {
+    case 'DescribeVolumes':
+      body = '<volumeSet/>';
+      break;
+    case 'DescribeInstances':
+      body = '<reservationSet/>';
+      break;
     case 'DescribeSecurityGroups':
-      body = `<securityGroupInfo><item><groupId>${groupId}</groupId></item></securityGroupInfo>`;
+      body = !params.has('GroupId.1') ? '<securityGroupInfo/>' : `<securityGroupInfo><item><groupId>${groupId}</groupId></item></securityGroupInfo>`;
       break;
     case 'DescribeSecurityGroupRules':
       body = `<securityGroupRuleSet><item><securityGroupRuleId>sgr-1234</securityGroupRuleId>
@@ -160,13 +168,13 @@ function fixture() {
     ),
   };
 }
-function plan(previous = fixture(), operation: 'deploy' | 'destroy' = 'deploy') {
+function plan(previous = fixture(), operation: 'deploy' | 'destroy' = 'deploy', target = deployment()) {
   const stack = piRoamStack(
-    { network, imageId: settings.sourceImage, alertEmail: 'alerts@example.test' },
-    inMemoryState({ PiRoam: { test: previous } }),
+    { deployment: target, network, imageId: settings.sourceImage, alertEmail: 'alerts@example.test' },
+    inMemoryState({ PiRoam: { live: previous } }),
   );
   return Effect.runPromise(
-    Alchemist.plan({ stack, stage: 'test', operation }).pipe(
+    Alchemist.plan({ stack, stage: target.stage, operation }).pipe(
       Effect.provide(Alchemist.layer()),
       Effect.scoped,
     ),
@@ -195,6 +203,36 @@ test('unchanged state plans no work and keeps disk protection', async () => {
   );
   assert.equal(diff.native.resources.Data?.resource.RemovalPolicy, 'protect');
   assert.equal(diff.native.resources.Server?.resource.RemovalPolicy, 'protect');
+});
+
+test('named deployments ignore original state and isolate discovery and snapshots', async () => {
+  assert.equal(deployment().stage, 'live');
+  for (const id of ['lab', 'lab-2']) {
+    const target = deployment(id);
+    assert.equal(target.stage, `live-${id}`);
+    const diff = await plan(fixture(), 'deploy', target);
+    assert.equal(diff.resources.length, 5);
+    assert.ok(diff.resources.every((r) => r.action === 'create'));
+    const resources: Record<string, any> = diff.native.resources;
+    assert.equal(resources.Budget, undefined);
+    assert.equal(resources.Server.resource.RemovalPolicy, 'protect');
+    assert.equal(resources.Data.resource.RemovalPolicy, 'protect');
+    const server = resources.Server.resource.Props;
+    const disk = resources.Data.resource.Props;
+    assert.equal(server.userData, firstBoot);
+    assert.equal(server.tags.Name, `pi-roam-${id}`);
+    assert.equal(disk.tags.Name, `pi-roam-${id}-data`);
+    assert.equal(disk.tags.Backup, `pi-roam-${id}`);
+    assert.deepEqual(resources.Snapshots.resource.Props.policyDetails.targetTags, {
+      Backup: disk.tags.Backup,
+    });
+  }
+});
+
+test('invalid selectors never fall back to the original deployment or become AWS wildcards', () => {
+  for (const id of ['', '*', '../live', 'a,b', 'all?', 'A', '-bad', 'bad-', 'a'.repeat(41)]) {
+    assert.throws(() => deployment(id), /PI_ROAM_INSTANCE/);
+  }
 });
 
 test('a stack destroy plan is refused before apply', async () => {

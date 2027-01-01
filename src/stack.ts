@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import * as AWS from '@alchemy.run/aws';
 import { Stack, RemovalPolicy, inMemoryState } from 'alchemy';
 import * as Effect from 'effect/Effect';
+import type { deployment } from './target.ts';
 import { settings, type Network } from './config.ts';
 
 export const firstBoot = readFileSync(new URL('../server/first-boot.sh', import.meta.url), 'utf8');
 
 export interface Inputs {
+  deployment: ReturnType<typeof deployment>;
   network: Network;
   imageId: string;
   alertEmail: string;
@@ -14,7 +16,7 @@ export interface Inputs {
 
 // The caller picks the state: empty and in memory for a preview, S3 for a deploy.
 export function piRoamStack(
-  { network, imageId, alertEmail }: Inputs,
+  { network, imageId, alertEmail, deployment }: Inputs,
   state: ReturnType<typeof inMemoryState> | ReturnType<typeof AWS.state> = inMemoryState(),
 ) {
   return Stack(
@@ -39,7 +41,7 @@ export function piRoamStack(
         size: settings.dataGiB,
         volumeType: 'gp3',
         encrypted: true,
-        tags: { ...tags, Name: 'pi-roam-data', Backup: 'pi-roam' },
+        tags: { ...tags, Name: deployment.disk, Backup: deployment.backup },
       }).pipe(RemovalPolicy.protect());
       const host = yield* AWS.EC2.Instance('Server', {
         imageId,
@@ -50,7 +52,7 @@ export function piRoamStack(
         securityGroupIds: [firewall.groupId],
         metadataOptions: { httpTokens: 'required', httpPutResponseHopLimit: 1 },
         userData: firstBoot,
-        tags: { ...tags, Name: 'pi-roam' },
+        tags: { ...tags, Name: deployment.server },
       }).pipe(RemovalPolicy.protect()); // Stop and detach in a separate maintenance step first.
       yield* AWS.EC2.VolumeAttachment('DataMount', {
         volumeId: disk.volumeId,
@@ -63,7 +65,7 @@ export function piRoamStack(
         executionRoleArn: `arn:aws:iam::${target.accountId}:role/${settings.snapshotRole}`,
         policyDetails: {
           resourceTypes: ['VOLUME'],
-          targetTags: { Backup: 'pi-roam' },
+          targetTags: { Backup: deployment.backup },
           schedules: [
             {
               name: 'Daily',
@@ -81,7 +83,9 @@ export function piRoamStack(
         },
         tags,
       });
-      // Covers the whole account: only Pi Roam runs in it. An alert, not a spending cap.
+      // Only the original stage manages the account-wide budget.
+      const output = { server: host.instanceId, data: disk.volumeId };
+      if (!deployment.ownsBudget) return output;
       const alert = (notificationType: 'ACTUAL' | 'FORECASTED', threshold: number) => ({
         notificationType,
         comparisonOperator: 'GREATER_THAN',
@@ -99,7 +103,7 @@ export function piRoamStack(
           alert('FORECASTED', settings.budgetUsd),
         ],
       });
-      return { server: host.instanceId, data: disk.volumeId };
+      return output;
     }),
   );
 }
