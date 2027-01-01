@@ -18,7 +18,7 @@ interface Disk {
   attached?: boolean;
 }
 
-function setup(disk: Disk, flags: string[] = [], allow = '') {
+function setup(disk: Disk, flags: string[] = [], allow = '', devTools = '') {
   const dir = mkdtempSync(join(tmpdir(), 'pi-roam-setup-'));
   try {
     const [bin, ids, root] = ['bin', 'by-id', 'root'].map((d) => join(dir, d)) as [string, string, string];
@@ -61,6 +61,7 @@ function setup(disk: Disk, flags: string[] = [], allow = '') {
         SETUP_BY_ID: ids,
         SETUP_SYS: join(dir, 'sys'),
         AGENT_ALLOW: allow,
+        DEV_TOOLS: devTools,
       },
     });
     const calls = readFileSync(log, 'utf8');
@@ -130,5 +131,31 @@ test('the firewall exception is one Tailscale address and port, ahead of the rej
 
   for (const bad of [address, `${address}:0`, `${address}:65536`, `${address}/8:80`, '10.0.0.1:80', `${address}:80; drop`]) {
     refused(setup(disk, [], bad), /PI_ROAM_AGENT_ALLOW/);
+  }
+});
+
+test('development tools are opt-in and invalid settings fail before disk writes', () => {
+  for (const value of ['true', 'false']) {
+    const result = setup({ type: 'ext4', label: 'pi-data' }, [], '', value);
+    assert.ok(result.ok, result.error);
+  }
+  refused(setup({}, ['--format-blank-disk'], '', 'yes'), /PI_ROAM_DEV_TOOLS/);
+});
+
+test('a bad mise download does not replace the existing executable', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'pi-roam-tools-'));
+  try {
+    const mise = join(bin, 'mise');
+    writeFileSync(mise, 'old', { mode: 0o755 });
+    writeFileSync(join(bin, 'curl'), '#!/bin/bash\necho corrupt > "${!#}"\n', { mode: 0o755 });
+    const run = spawnSync('/bin/bash', ['server/install-mise.sh', bin], {
+      encoding: 'utf8',
+      env: { PATH: `${bin}:/usr/bin:/bin` },
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /mise checksum mismatch/);
+    assert.equal(readFileSync(mise, 'utf8'), 'old');
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
   }
 });

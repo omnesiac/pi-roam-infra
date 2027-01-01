@@ -1,0 +1,35 @@
+name: Infrastructure checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MISE_DISABLE_TOOLS: aws
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install pinned mise
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          bash server/install-mise.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install Node.js, ShellCheck and locked dependencies
+        run: |
+          mise install node shellcheck
+          mise exec -- npm ci --ignore-scripts --no-audit --no-fund
+      - name: Offline checks
+        run: mise run check
+        env:
+          MISE_OFFLINE: '1'

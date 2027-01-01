@@ -104,6 +104,34 @@ Pi Roam may not read data a newer one has migrated: take a snapshot first.
 Manage the service with `systemctl restart pi-roam`, not `pi-roam restart`, from an SSH shell.
 Logs: `journalctl -u pi-roam` and `/data/home/.local/state/pi/pis/default/logs/server.log`.
 
+## Optional development tools
+
+To work on code as `pi`, set `PI_ROAM_DEV_TOOLS = "true"` in the **administrator's** `mise.local.toml`
+and apply it with `mise run setup`. On this Linux x86-64 host, setup installs mise 2026.10.4 in
+`/usr/local/bin` after verifying its SHA-256, then installs ShellCheck 0.12.0 via mise as `pi`.
+The default (`"false"`) skips this step; it doesn't uninstall tools. No repository is cloned or
+trusted automatically. Keep AWS profiles, credentials and deployment settings off the server.
+
+Use a separate checkout under `~/repos`, not the production files under `/opt`. For example,
+in a reviewed `pi-roam-infra` checkout **as `pi`**:
+
+```sh
+export MISE_DISABLE_TOOLS=aws
+mise trust
+mise install node shellcheck
+mise exec -- npm ci --ignore-scripts --no-audit --no-fund
+mise run check
+```
+
+GitHub Actions runs the same checks on pull requests and pushes to `main`. Installing tools and
+packages needs network access; the checks themselves use fixtures, not an AWS account. CI does
+not run `plan`, `deploy`, `join` or live host setup.
+
+For plugin development, follow the plugin repository's instructions instead. The browser suite
+(`mise run page`) also needs Chrome or Chromium and its Linux runtime libraries and fonts. Setup
+doesn't install a browser; run the suite on a workstation with a working browser sandbox if the
+host doesn't support it.
+
 ## Backups
 
 AWS snapshots the data disk daily (keeps 7) and weekly (keeps 4). They are taken while Pi Roam runs,

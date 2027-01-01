@@ -59,6 +59,7 @@ case ${1:-} in
     { echo "HOST_NAME=$name"; printf 'AGENT_ALLOW=%q\n' "${PI_ROAM_AGENT_ALLOW:-}"; } > "$stage/host.env"
     git -C "$plugins" archive --format=tar "$PLUGINS_COMMIT" plugins > "$stage/plugins.tar"
     # Arguments are checked by setup.sh; %q keeps the remote shell from reading them.
+    printf 'DEV_TOOLS=%q\n' "${PI_ROAM_DEV_TOOLS:-false}" >> "$stage/host.env"
     args=$(printf ' %q' "$volume" "$@")
     # shellcheck disable=SC2029
     COPYFILE_DISABLE=1 tar --no-xattrs -C "$stage" -cf - . | ssh "root@$host" "set -e

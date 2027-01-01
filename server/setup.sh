@@ -27,6 +27,11 @@ for flag; do
   esac
 done
 
+case ${DEV_TOOLS:-false} in
+  true|false) ;;
+  *) die "PI_ROAM_DEV_TOOLS: expected true or false" ;;
+esac
+
 # Optional exception to the firewall: one TCP port on one Tailscale device, such as a model server.
 allow=${AGENT_ALLOW:-}
 if [ -n "$allow" ]; then
@@ -217,6 +222,12 @@ set_hostname
 install_packages
 make_user
 make_swap
+if [ "${DEV_TOOLS:-false}" = true ]; then
+  say "Installing development tools"
+  bash ./install-mise.sh /usr/local/bin
+  # Keep user-managed tools off the service PATH. Do not run config hooks as root.
+  (cd / && sudo -u pi -H env MISE_DISABLE_TOOLS=aws /usr/local/bin/mise install shellcheck@0.12.0)
+fi
 install_node
 install_gh
 install_pi_roam
