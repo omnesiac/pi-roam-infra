@@ -3,6 +3,10 @@
 PI_ROAM_AWS_ACCOUNT_ID = ""        # required: 12 digits; the scripts refuse any other account
 PI_ROAM_SERVER_NAME = "pi-roam"    # host name, also in Tailscale
 
+# Optional: install only these third-party plugins (default: none). Also available: voice.
+# PI_ROAM_PLUGINS_ENABLED = "commit-viewer,subscription-usage"
+# PI_ROAM_PLUGINS = "../pi-roam-plugins"  # use a trusted local Git repo instead of GitHub
+
 # Optional: where budget alerts go. Without it, the address of your existing AWS budget alerts.
 # PI_ROAM_ALERT_EMAIL = "you@example.com"
 

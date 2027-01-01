@@ -172,19 +172,7 @@ install_pi_roam() {
 }
 
 install_plugins() {
-  local dir=/opt/pi-roam-plugins-${PLUGINS_COMMIT:0:12} links=/data/home/.config/pi/plugins plugin name
-  if [ ! -d "$dir" ]; then
-    say "Installing plugins at ${PLUGINS_COMMIT:0:12}"
-    rm -rf "$dir.new" && mkdir -m 0755 "$dir.new"
-    tar -xf plugins.tar -C "$dir.new" --no-same-owner
-    mv "$dir.new" "$dir"
-  fi
-  sudo -u pi mkdir -p -m 0700 "$links"
-  for plugin in "$dir"/plugins/*/; do
-    name=$(basename "$plugin")
-    [ ! -e "$links/$name" ] || [ -L "$links/$name" ] || die "$links/$name is not a link; left alone"
-    sudo -u pi ln -sfn "${plugin%/}" "$links/$name"
-  done
+  /opt/node/bin/node ./plugins.ts "$PLUGINS_COMMIT" < plugins.json
 }
 
 install_firewall() {

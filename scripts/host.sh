@@ -57,7 +57,11 @@ case ${1:-} in
     trap 'rm -rf "$stage"' EXIT
     cp -R server/. "$stage/"
     { echo "HOST_NAME=$name"; printf 'AGENT_ALLOW=%q\n' "${PI_ROAM_AGENT_ALLOW:-}"; } > "$stage/host.env"
-    git -C "$plugins" archive --format=tar "$PLUGINS_COMMIT" plugins > "$stage/plugins.tar"
+    # A previously required sibling checkout is no longer consent to install plugins.
+    if [ -z "${PI_ROAM_PLUGINS_ENABLED:-}" ] && [ -d "$plugins" ]; then
+      echo 'Plugins checkout detected but no plugins selected. Set PI_ROAM_PLUGINS_ENABLED to provision them.' >&2
+    fi
+    node scripts/plugins.ts "$PLUGINS_COMMIT" > "$stage/plugins.json"
     # Arguments are checked by setup.sh; %q keeps the remote shell from reading them.
     printf 'DEV_TOOLS=%q\n' "${PI_ROAM_DEV_TOOLS:-false}" >> "$stage/host.env"
     args=$(printf ' %q' "$volume" "$@")

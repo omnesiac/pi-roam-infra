@@ -75,8 +75,8 @@ Changes reach `main` only through a pull request the owner approves. Read a pull
    `ViewOnlyAccess` and `AWSBudgetsReadOnlyAccess`.
 2. **Encrypt new disks by default** in that region, under EC2 → Settings → Data protection. Deployment
    stops without it.
-3. **Plugins:** clone [pi-roam-plugins](https://github.com/omnesiac/pi-roam-plugins) next to this
-   repository, or set `PI_ROAM_PLUGINS` to its path.
+3. **Optional plugins:** review and select any you want (see below). By default setup installs
+   no third-party plugins and needs no plugins checkout or plugin download.
 4. `mise run deploy`. The first run also creates the state bucket and its encryption key.
 5. `mise run join`, open the link and approve the server.
 6. In the [Tailscale console](https://login.tailscale.com/admin/machines), open the new server and choose
@@ -94,9 +94,38 @@ including its sign-ins. Keep personal files off it and give it its own GitHub ac
 sign-in: `ssh -t root@<server name> sudo -u pi -H gh auth login` signs it in. Give that account read access
 only, so its changes come as pull requests from a fork.
 
+### Optional plugins
+
+Plugins are trusted code running as `pi`, with access to the Pi's data and sign-ins. Review
+[pi-roam-plugins](https://github.com/omnesiac/pi-roam-plugins) at `PLUGINS_COMMIT` in
+`server/versions.env` before opting in. Add a line under `[env]` in `mise.local.toml`:
+
+```toml
+PI_ROAM_PLUGINS_ENABLED = "commit-viewer,subscription-usage"
+```
+
+Choose one or more of `commit-viewer`, `subscription-usage`, `voice` (commas, no spaces or
+repeats). Voice needs a separate API key configured in Pi. With a nonempty list, setup uses Git
+on the deploying computer to fetch the exact commit from GitHub and sends only the selected
+plugin folders to the server. To use a trusted local Git repository instead, also set
+`PI_ROAM_PLUGINS` to its path. This uses the same pin, never working files or the branch tip.
+
+Setup is **additive**. It links selected plugins in `~pi/.config/pi/plugins/` without changing
+Pi's on/off switches. Omitted or empty selection leaves existing installations alone. This also
+applies to older servers that originally installed all three: explicitly list them to re-create
+those releases on a replacement host. Keep the matching pin available for that restore.
+
+Setup never prunes plugins or repoints an existing link, even a broken one. If a selected name
+is occupied by anything other than the exact requested link, setup stops. For an intentional
+upgrade, inspect the links, review the new pin and move only the old links you intend to replace
+outside the plugins folder as `pi` before running setup. For removal, omit the name and move its
+link out manually. Use **Apply** on the Plugins page to load changes on a running Pi. Keep old
+releases and links for rollback.
+
 ## Updating
 
-Change `server/versions.env` (Pi Roam also needs `server/app/package-lock.json`), run the checks, then
+For plugin versions, see **Optional plugins** above. For other software, change `server/versions.env`
+(Pi Roam also needs `server/app/package-lock.json`), run the checks, then
 `mise run setup --restart`. A restart ends running agents and terminals. Without `--restart`, new
 versions are installed but not loaded. Previous versions stay in `/opt` for rollback, but an older
 Pi Roam may not read data a newer one has migrated: take a snapshot first.
