@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
+  symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -171,4 +172,29 @@ test('plugin validation failure does not switch links; CLI apply failure rolls t
   await assert.rejects(update(host, tip, bundle), /apply failed/);
   assert.deepEqual(targets(), before);
   assert.equal(state.applies, 1);
+});
+
+test('link switches and rollback work with releases on a different mount', async t => {
+  const { host, targets, state } = fixture(t);
+  // Reproduce the systemd ReadWritePaths mount boundary without privileged mounts.
+  if (!existsSync('/dev/shm') || statSync('/dev/shm').dev === statSync(host.links).dev) {
+    return t.skip('requires a separate /dev/shm mount');
+  }
+  const releases = mkdtempSync('/dev/shm/pi-updates-');
+  t.after(() => rmSync(releases, { recursive: true, force: true }));
+  host.root = releases;
+  const entries = readdirSync(host.links);
+  await update(host, tip, bundle);
+  const working = targets();
+  assert.equal(state.applies, 1);
+  assert.equal(pulledRevision(releases, 'voice', readlinkSync(join(host.links, 'voice'))), sha);
+  const run = host.cli;
+  host.cli = (...args) => {
+    if (args[0] === 'apply') state.broken = state.applies === 1;
+    return run(...args);
+  };
+  await assert.rejects(update(host, async () => 'c'.repeat(40), bundle), /pending or failed/);
+  assert.equal(state.applies, 3);
+  assert.deepEqual(targets(), working);
+  assert.deepEqual(readdirSync(host.links), entries);
 });

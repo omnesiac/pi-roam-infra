@@ -60,7 +60,9 @@ function switchLink(host: Host, name: string, expected: string, target: string) 
   const current = readlinkSync(link);
   if (current === target) return;
   if (current !== expected) throw new Error(`Unexpected ${name} link; manual review needed`);
-  const tmp = mkdtempSync(join(host.root, 'link-'));
+  // systemd can mount the two ReadWritePaths separately even on a single disk.
+  // Rename within the destination mount for both rollout and rollback.
+  const tmp = mkdtempSync(join(host.links, '.link-'));
   try {
     symlinkSync(target, join(tmp, 'new'));
     renameSync(join(tmp, 'new'), link);
