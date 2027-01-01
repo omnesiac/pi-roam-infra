@@ -24,6 +24,10 @@ PI_ROAM_AWS_ACCOUNT_ID = ""        # required: 12 digits; the scripts refuse any
 # Optional: install mise and ShellCheck on this server (default off).
 # PI_ROAM_DEV_TOOLS = "true"
 
+# Optional: a second, persistent Pi from a trusted ~/repos/pi-roam-plugins checkout.
+# Read the setup and security notes first. Omit to leave unchanged, false to disable.
+# PI_ROAM_DEV_INSTANCE = "true"
+
 # Optional: another region. Set all three together, and pass the region to iam/setup.sh.
 # The image is Canonical's Ubuntu 24.04 amd64 for that region: https://cloud-images.ubuntu.com/locator/ec2/
 # PI_ROAM_AWS_REGION = "us-west-2"

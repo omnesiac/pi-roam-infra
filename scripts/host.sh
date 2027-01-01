@@ -77,6 +77,7 @@ case ${1:-} in
     fi
     node server/pack.ts "$PLUGINS_COMMIT" > "$stage/plugins.json"
     printf 'DEV_TOOLS=%q\n' "${PI_ROAM_DEV_TOOLS:-false}" >> "$stage/host.env"
+    printf 'DEV_INSTANCE=%q\n' "${PI_ROAM_DEV_INSTANCE-unchanged}" >> "$stage/host.env"
     printf 'PLUGIN_UPDATES=%q\n' "${PI_ROAM_PLUGIN_UPDATES-pinned}" >> "$stage/host.env"
     # Arguments are checked by setup.sh; %q keeps the remote shell from reading them.
     args=$(printf ' %q' "$volume" "$@")

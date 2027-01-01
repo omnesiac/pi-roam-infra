@@ -18,7 +18,7 @@ interface Disk {
   attached?: boolean;
 }
 
-function setup(disk: Disk, flags: string[] = [], allow = '', devTools = '') {
+function setup(disk: Disk, flags: string[] = [], allow = '', devTools = '', devInstance?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'pi-roam-setup-'));
   try {
     const [bin, ids, root] = ['bin', 'by-id', 'root'].map((d) => join(dir, d)) as [string, string, string];
@@ -62,6 +62,7 @@ function setup(disk: Disk, flags: string[] = [], allow = '', devTools = '') {
         SETUP_SYS: join(dir, 'sys'),
         AGENT_ALLOW: allow,
         DEV_TOOLS: devTools,
+        DEV_INSTANCE: devInstance,
       },
     });
     const calls = readFileSync(log, 'utf8');
@@ -158,4 +159,25 @@ test('a bad mise download does not replace the existing executable', () => {
   } finally {
     rmSync(bin, { recursive: true, force: true });
   }
+});
+
+test('development Pi accepts explicit switches and rejects typos before touching the disk', () => {
+  for (const value of [undefined, 'true', 'false']) {
+    const result = setup({ type: 'ext4', label: 'pi-data' }, [], '', '', value);
+    assert.ok(result.ok, result.error);
+  }
+  for (const value of ['', '1', 'yes', 'TRUE']) {
+    refused(setup({}, ['--format-blank-disk'], '', '', value), /PI_ROAM_DEV_INSTANCE/);
+  }
+});
+
+test('only the unprivileged development service runs the checkout launcher, with disk and firewall guards', () => {
+  const unit = readFileSync('server/pi-roam-dev.service', 'utf8').split('\n');
+  for (const line of [
+    'User=pi', 'Group=pi', 'NoNewPrivileges=yes', 'StandardOutput=null',
+    'RequiresMountsFor=/data', 'AssertPathIsMountPoint=/data', 'Requires=pi-firewall.service',
+    'WorkingDirectory=/data/home/repos/pi-roam-plugins',
+    'ExecStart=/opt/node/bin/node scripts/dev.mjs start', 'ExecStop=/opt/node/bin/node scripts/dev.mjs stop',
+  ]) assert.ok(unit.includes(line), line);
+  assert.doesNotMatch(readFileSync('server/pi-roam.service', 'utf8'), /repos|dev\.mjs/);
 });

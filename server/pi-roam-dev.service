@@ -1,0 +1,30 @@
+[Unit]
+Description=Pi Roam development (trusted plugin checkout)
+Wants=network-online.target
+After=network-online.target pi-firewall.service
+Requires=pi-firewall.service
+RequiresMountsFor=/data
+AssertPathIsMountPoint=/data
+ConditionPathExists=/data/home/repos/pi-roam-plugins/scripts/dev.mjs
+
+[Service]
+# Use the same isolated --dir and loopback listener as the checkout's dev:apply.
+# Trust the checkout only as pi. Never invoke a checked-out script from root setup.
+Type=forking
+User=pi
+Group=pi
+WorkingDirectory=/data/home/repos/pi-roam-plugins
+Environment=HOME=/data/home PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin PI_ROAM_DEV_SYSTEMD=1
+ExecStart=/opt/node/bin/node scripts/dev.mjs start
+ExecStop=/opt/node/bin/node scripts/dev.mjs stop
+StandardOutput=null
+UMask=0077
+TimeoutStartSec=300
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=15
+OOMPolicy=continue
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
