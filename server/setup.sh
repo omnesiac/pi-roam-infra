@@ -32,6 +32,11 @@ case ${DEV_TOOLS:-false} in
   *) die "PI_ROAM_DEV_TOOLS: expected true or false" ;;
 esac
 
+case ${DEV_INSTANCE-unchanged} in
+  unchanged|true|false) ;;
+  *) die "PI_ROAM_DEV_INSTANCE: expected true or false" ;;
+esac
+
 case ${PLUGIN_UPDATES-pinned} in
   pinned|checked-main) ;;
   *) die "PI_ROAM_PLUGIN_UPDATES: expected pinned or checked-main" ;;
@@ -219,6 +224,31 @@ install_firewall() {
   nft -f /etc/pi-firewall.nft
 }
 
+configure_dev_instance() {
+  # A missing setting must not stop a review during an unrelated setup.
+  local unit=pi-roam-dev.service
+  case ${DEV_INSTANCE-unchanged} in
+    unchanged) return 0 ;;
+    false)
+      if [ -f "/etc/systemd/system/$unit" ]; then
+        systemctl disable --now "$unit"
+      fi
+      return 0 ;;
+  esac
+  install -m 0644 "$unit" /etc/systemd/system/
+  systemctl daemon-reload
+  # A skipped ConditionPathExists is a successful start to systemd. Don't enable
+  # a fresh service at boot until the operator has prepared a usable checkout.
+  systemctl start "$unit"
+  if systemctl is-active --quiet "$unit"; then
+    systemctl enable "$unit"
+    say 'Development Pi running. Use the development checkout to apply changes.'
+  else
+    say 'Development Pi not running. Check the trusted checkout and pi-roam-dev.service.'
+    return 1
+  fi
+}
+
 start_service() {
   install -m 0644 pi-roam.service /etc/systemd/system/pi-roam.service
   systemctl daemon-reload
@@ -257,3 +287,4 @@ install_plugins
 install_firewall
 start_service
 configure_plugin_updates
+configure_dev_instance

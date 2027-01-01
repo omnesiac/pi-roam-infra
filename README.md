@@ -248,6 +248,76 @@ For plugin development, follow the plugin repository's instructions instead. The
 doesn't install a browser; run the suite on a workstation with a working browser sandbox if the
 host doesn't support it.
 
+## Optional persistent development Pi
+
+One service, one checkout, one branch under review at a time. This is independent
+of the production plugin selection and update channel. **Off on a fresh host**;
+setup never clones a repository or signs in to Radius. No extra instance, open
+port or firewall rule is required. Allow memory and disk space for two Pis.
+
+**Trust boundary:** both services run as `pi`. The development Pi uses separate
+HOME, XDG paths, `--dir`, sessions, sign-ins and plugin links, **not** a separate
+Unix security boundary. Code in this checkout can access that user's files and
+network. Systemd can execute the current checkout at boot. Don't use it for
+untrusted PRs. Use a disposable VM instead. Never point production links into
+this checkout or copy production state or credentials into development.
+
+### Enable once
+
+1. As `pi` on the server, prepare `~/repos/pi-roam-plugins`. If absent:
+
+   ```sh
+   mkdir -p ~/repos
+   git clone https://github.com/omnesiac/pi-roam-plugins.git ~/repos/pi-roam-plugins
+   ```
+
+   If present, keep the existing checkout. Review the current `main`, the three
+   plugins and `scripts/dev.mjs` (including its `login` command). Confirm
+   `node scripts/dev.mjs status` from that directory says stopped, using Node
+   from `/opt/node/bin`. Stop any manually started development Pi first. The
+   service needs no npm install or mise; development tasks use the optional tools above.
+2. On the **admin machine**, add `PI_ROAM_DEV_INSTANCE = "true"` under `[env]`
+   in this server's private `mise.local.toml`. Run `mise run setup` with the
+   usual settings and **without** `--restart`. This installs and enables
+   `pi-roam-dev.service` alongside production. Check `systemctl status pi-roam-dev`
+   on the server. If the checkout was missing, prepare it and run
+   `systemctl enable --now pi-roam-dev` as administrator. Repeating setup leaves an
+   active development Pi running.
+3. For browser access from other devices, the owner can sign the **development**
+   Pi into Radius once. From a private terminal on the admin machine:
+
+   ```sh
+   ssh -t root@<server-name> 'cd /data/home/repos/pi-roam-plugins && sudo -u pi -H /opt/node/bin/node scripts/dev.mjs login'
+   ```
+
+   Approve the device code privately. This turns on Radius remote access for
+   the dev Pi. Bookmark the resulting address and set **Global → Radius → Name**
+   to **Development Pi**. Do not use a bare `pi-roam login` (production) or
+   change **Add this device to Radius** (the machine agent is shared). A Radius
+   sign-in can grant access to other Pis, models and tools; use an appropriate
+   test organization and review those permissions. Provider use can cost money.
+
+### Test a plugin PR
+
+Ask the agent to load a trusted PR and report its SHA. Open the same development
+bookmark for each revision. See [Test a plugin PR](https://github.com/omnesiac/pi-roam-plugins/blob/main/docs/pr-review.md)
+for the checklist, manual `gh pr checkout --detach`, `mise run dev:apply`, and
+return to `main`. Plugin-only changes don't require restarting either service.
+The dev Pi loads all three checkout plugins even if production has none.
+
+The service uses the checkout's `scripts/dev.mjs` and keeps its private state in
+`/data/home/.pi-roam-dev-<hash>/` on the backed-up disk. Keep that checkout path
+stable. Use `systemctl stop|start|restart pi-roam-dev` as administrator, not
+manual `dev:start` or `dev:stop`. Stop it before changing the launcher. Runtime
+upgrades require their own development service restart; `setup --restart` targets
+production. For failures, check `journalctl -u pi-roam-dev` and privately inspect
+`logs/server.log` in the `Dev Pi directory` printed by `node scripts/dev.mjs status`.
+
+To retire it, first disable remote access and sign out in the development Pi.
+Set `PI_ROAM_DEV_INSTANCE = "false"` and repeat setup to disable and stop only
+this development service, retaining its files. **Omitting** the setting leaves
+an existing service unchanged. Set it explicitly on a replacement host.
+
 ## Backups
 
 AWS snapshots the data disk daily (keeps 7) and weekly (keeps 4). They are taken while Pi Roam runs,
