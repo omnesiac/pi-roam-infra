@@ -153,6 +153,62 @@ outside the plugins folder as `pi` before running setup. For removal, omit the n
 link out manually. Use **Apply** on the Plugins page to load changes on a running Pi. Keep old
 releases and links for rollback.
 
+### Opt in to pull-based plugin updates
+
+The default is `pinned`: no polling, no automatic changes. To let **one instance** follow the
+public [pi-roam-plugins](https://github.com/omnesiac/pi-roam-plugins) repository, set both values
+in its private `mise.local.toml` and run `mise run setup` from the admin machine:
+
+```toml
+PI_ROAM_PLUGINS_ENABLED = "commit-viewer,subscription-usage"
+PI_ROAM_PLUGIN_UPDATES = "checked-main"
+```
+
+Do not set a local `PI_ROAM_PLUGINS` source in this mode. List only plugins you intend to keep
+installed **and enabled**. On an existing server, use **Apply** once if setup added plugins to a
+running Pi. Omitted plugins are not removed or updated. No restart is needed.
+
+**Trust decision:** this authorizes future code reviewed by the upstream maintainers to run as `pi`
+with the Pi's permissions. It is not a request for your review on each release. Stick to pins if you
+need that. GitHub never connects to the host. No webhook, GitHub token, AWS role, Tailscale grant or
+additional open port is needed. Only plugin code follows this channel, not the updater, Pi Roam,
+firewall, Node or AWS infrastructure.
+
+- The server's systemd timer first runs after about five minutes, then about every ten minutes
+  with jitter. The unprivileged service reads the public GitHub API. Both `check.yml` (including
+  browser tests) and `artifacts.yml` must have successful **push** runs for the exact `main` tip.
+  Pending or failed CI, API limits or offline GitHub leave the current links alone.
+- The updater fetches that Git commit directly rather than consuming expiring Actions artifacts.
+  It verifies the revision, ancestry, selected plugin identities and regular files, and runs
+  `pi-roam plugin check`. This trusts GitHub over HTTPS and the protected upstream branch, not an
+  independently signed release. No package installation or build scripts run in the updater.
+- The root-owned setup pin stays in `/opt`. Pulled releases, the recovery journal and any rejected
+  revision live in `~pi/.local/share/pi-plugin-updates/` on the persistent disk, owned by `pi`.
+  Only links to the exact bootstrap pin or a managed release are eligible. Setup preserves those
+  pulled links, including on a replacement host. Old releases are retained for rollback.
+- This assumes one default Pi on the host. **Apply is global.** The updater refuses outstanding
+  changes reported by the plugin list. Don't edit the live installation during updates. It switches
+  selected links by individual atomic renames, applies once and checks the reported plugin states.
+  A bad rollout restores the previous links, reapplies and blocks that revision. An interrupted
+  transaction is rolled back on the next run before contacting GitHub. This checks loading, not UI
+  behaviour, and cannot undo data migrations or other plugin side effects.
+
+Inspect on the server as an administrator:
+
+```sh
+systemctl list-timers pi-plugin-update.timer
+journalctl -u pi-plugin-update.service -n 50
+# Optional: poll now rather than waiting for the timer
+systemctl start pi-plugin-update.service
+```
+
+To pause immediately, `systemctl disable --now pi-plugin-update.timer` and let any in-progress
+service finish. To keep it off, remove `PI_ROAM_PLUGIN_UPDATES` and repeat setup. This freezes the
+last installed versions; it **does not downgrade**. To return to the setup pin, pause first, move
+the affected managed links aside as described above and repeat setup in pinned mode, then Apply.
+A setup failure can leave the timer paused; check its status after retrying. If `pending.json`
+remains after recovery attempts, review the journal and link targets before changing the selection.
+
 ## Updating
 
 For plugin versions, see **Optional plugins** above. For other software, change `server/versions.env`

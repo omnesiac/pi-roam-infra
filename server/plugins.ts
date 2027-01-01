@@ -6,7 +6,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-const ids = new Map([
+export const ids = new Map([
   ['commit-viewer', 'jsonp.commits'],
   ['subscription-usage', 'jsonp.subscription-usage'],
   ['voice', 'jsonp.voice'],
@@ -54,10 +54,10 @@ function matches(dir: string, files: Record<string, string>) {
   return visit('') && count === Object.keys(files).length;
 }
 
-export function install(bundle: Bundle, pin: string, opt: string) {
+export function install(bundle: Bundle, pin: string, opt: string, fullPin = false) {
   check(bundle, pin);
   // Retain the original path, including on a replacement host with a surviving data disk.
-  const release = join(opt, `pi-roam-plugins-${pin.slice(0, 12)}`);
+  const release = join(opt, `pi-roam-plugins-${fullPin ? pin : pin.slice(0, 12)}`);
   const parent = join(release, 'plugins');
   if (!bundle.plugins.length) return parent;
   for (const dir of [release, parent]) {
@@ -87,8 +87,17 @@ export function install(bundle: Bundle, pin: string, opt: string) {
   return parent;
 }
 
+export const updateRoot = '/data/home/.local/share/pi-plugin-updates';
+
+// Recognize only a specific managed release for this exact name, never a local checkout.
+export function pulledRevision(root: string, name: string, target: string) {
+  const sha = /pi-roam-plugins-([a-f0-9]{40})\/plugins\//.exec(target)?.[1];
+  if (sha && target === join(root, `pi-roam-plugins-${sha}`, 'plugins', name)) return sha;
+  return undefined;
+}
+
 // Only pi may touch the user-controlled home. No unlink, even for dangling links.
-export function linkPlugins(bundle: Bundle, parent: string, links: string) {
+export function linkPlugins(bundle: Bundle, parent: string, links: string, releases = updateRoot) {
   if (!bundle.plugins.length) return;
   mkdirSync(links, { recursive: true, mode: 0o700 });
   const pending = [];
@@ -97,7 +106,12 @@ export function linkPlugins(bundle: Bundle, parent: string, links: string) {
     const target = join(parent, name);
     const entry = lstatSync(path, { throwIfNoEntry: false });
     if (!entry) pending.push({ path, target });
-    else if (!entry.isSymbolicLink() || readlinkSync(path) !== target) {
+    else if (entry.isSymbolicLink() && pulledRevision(releases, name, readlinkSync(path))) {
+      if (!lstatSync(readlinkSync(path), { throwIfNoEntry: false })?.isDirectory()) {
+        throw new Error(`Missing pulled release for ${name}; inspect ${path}`);
+      }
+      // Repeating setup (including disabling polling) must not downgrade a pulled release.
+    } else if (!entry.isSymbolicLink() || readlinkSync(path) !== target) {
       throw new Error(`${path} already exists; inspect and move it aside manually before switching versions`);
     }
   }

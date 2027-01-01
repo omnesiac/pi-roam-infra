@@ -75,9 +75,10 @@ case ${1:-} in
     if [ -z "${PI_ROAM_PLUGINS_ENABLED:-}" ] && [ -d "$plugins" ]; then
       echo 'Plugins checkout detected but no plugins selected. Set PI_ROAM_PLUGINS_ENABLED to provision them.' >&2
     fi
-    node scripts/plugins.ts "$PLUGINS_COMMIT" > "$stage/plugins.json"
-    # Arguments are checked by setup.sh; %q keeps the remote shell from reading them.
+    node server/pack.ts "$PLUGINS_COMMIT" > "$stage/plugins.json"
     printf 'DEV_TOOLS=%q\n' "${PI_ROAM_DEV_TOOLS:-false}" >> "$stage/host.env"
+    printf 'PLUGIN_UPDATES=%q\n' "${PI_ROAM_PLUGIN_UPDATES-pinned}" >> "$stage/host.env"
+    # Arguments are checked by setup.sh; %q keeps the remote shell from reading them.
     args=$(printf ' %q' "$volume" "$@")
     # shellcheck disable=SC2029
     COPYFILE_DISABLE=1 tar --no-xattrs -C "$stage" -cf - . | ssh "root@$host" "set -e

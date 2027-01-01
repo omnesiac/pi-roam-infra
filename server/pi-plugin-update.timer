@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically check for tested Pi Roam plugin updates
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=10min
+RandomizedDelaySec=90s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,21 @@
+[Unit]
+Description=Pull checked Pi Roam plugins for this instance
+After=network-online.target pi-roam.service
+Requisite=pi-roam.service
+RequiresMountsFor=/data
+AssertPathIsMountPoint=/data
+
+[Service]
+Type=oneshot
+User=pi
+Group=pi
+WorkingDirectory=/usr/local/lib/pi-plugin-update
+Environment=HOME=/data/home PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/etc/pi-plugin-update.env
+ExecStart=/opt/node/bin/node update.ts ${BOOTSTRAP_PIN} ${ENABLED}
+TimeoutStartSec=8min
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/data/home/.config/pi/plugins /data/home/.local/share
+PrivateTmp=yes
