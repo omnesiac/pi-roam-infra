@@ -32,6 +32,11 @@ case ${DEV_TOOLS:-false} in
   *) die "PI_ROAM_DEV_TOOLS: expected true or false" ;;
 esac
 
+case ${PLUGIN_UPDATES-pinned} in
+  pinned|checked-main) ;;
+  *) die "PI_ROAM_PLUGIN_UPDATES: expected pinned or checked-main" ;;
+esac
+
 # Optional exception to the firewall: one TCP port on one Tailscale device, such as a model server.
 allow=${AGENT_ALLOW:-}
 if [ -n "$allow" ]; then
@@ -171,6 +176,34 @@ install_pi_roam() {
   chmod 0755 /usr/local/lib/pi-roam /usr/local/bin/pi-roam
 }
 
+pause_plugin_updates() {
+  # Don't race a link switch during a repeat setup. Never kill a running update.
+  if [ -f /etc/systemd/system/pi-plugin-update.timer ]; then
+    systemctl disable --now pi-plugin-update.timer
+    # A oneshot is 'activating' for the duration of its work, not 'active'.
+    local state
+    state=$(systemctl show --property=ActiveState --value pi-plugin-update.service)
+    case $state in
+      inactive|failed) ;;
+      *) die 'Plugin update in progress. Wait for it to finish and repeat setup.' ;;
+    esac
+    rm -f /etc/pi-plugin-update.env
+  fi
+}
+
+configure_plugin_updates() {
+  [ "${PLUGIN_UPDATES-pinned}" = checked-main ] || return 0
+  local dir=/usr/local/lib/pi-plugin-update names
+  # plugins.ts has already validated the pin and the names against the catalog.
+  names=$(jq -er '.plugins | map(.name) | join(",") | select(length > 0)' plugins.json)
+  install -d -m 0755 "$dir"
+  install -m 0644 plugins.ts pack.ts update.ts "$dir/"
+  install -m 0644 pi-plugin-update.service pi-plugin-update.timer /etc/systemd/system/
+  printf 'BOOTSTRAP_PIN=%s\nENABLED=%s\n' "$PLUGINS_COMMIT" "$names" > /etc/pi-plugin-update.env
+  systemctl daemon-reload
+  systemctl enable --now pi-plugin-update.timer
+}
+
 install_plugins() {
   /opt/node/bin/node ./plugins.ts "$PLUGINS_COMMIT" < plugins.json
 }
@@ -206,6 +239,7 @@ find_disk
 prepare_disk
 mount_disk
 [ -z "$root" ] || { firewall_rules > "$root/etc/pi-firewall.nft"; exit 0; }
+pause_plugin_updates
 set_hostname
 install_packages
 make_user
@@ -222,3 +256,4 @@ install_pi_roam
 install_plugins
 install_firewall
 start_service
+configure_plugin_updates

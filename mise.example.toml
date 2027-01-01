@@ -11,6 +11,10 @@ PI_ROAM_AWS_ACCOUNT_ID = ""        # required: 12 digits; the scripts refuse any
 # PI_ROAM_PLUGINS_ENABLED = "commit-viewer,subscription-usage"
 # PI_ROAM_PLUGINS = "../pi-roam-plugins"  # use a trusted local Git repo instead of GitHub
 
+# Optional: keep the above selection on tested public main instead of the setup pin.
+# Do not combine with a local PI_ROAM_PLUGINS source. Read the trust policy in README.md.
+# PI_ROAM_PLUGIN_UPDATES = "checked-main"
+
 # Optional: where budget alerts go. Without it, the address of your existing AWS budget alerts.
 # PI_ROAM_ALERT_EMAIL = "you@example.com"
 

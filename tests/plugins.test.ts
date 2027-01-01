@@ -7,7 +7,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { pack } from '../scripts/plugins.ts';
+import { pack } from '../server/pack.ts';
 import { install, linkPlugins, selection, type Bundle } from '../server/plugins.ts';
 
 const pin = 'a'.repeat(40);
@@ -62,6 +62,19 @@ test('fetches an exact pin with no branch; transfers only chosen files and rejec
   });
   assert.throws(() => pack(commit, 'commit-viewer', dir), /regular files/);
   assert.throws(() => pack(commit, 'subscription-usage', dir), /plugin.json/);
+});
+
+test('checked updates require the new Git object to descend from the installed commit', (t) => {
+  const dir = scratch(t);
+  const first = fixture(dir);
+  const tree = execFileSync('git', ['rev-parse', `${first}^{tree}`], { cwd: dir, encoding: 'utf8' }).trim();
+  const who = 'test <test@example.com> 1700000001 +0000';
+  const second = execFileSync('git', ['hash-object', '-w', '-t', 'commit', '--stdin'], {
+    cwd: dir, encoding: 'utf8',
+    input: `tree ${tree}\nparent ${first}\nauthor ${who}\ncommitter ${who}\n\nnext\n`,
+  }).trim();
+  assert.equal(pack(second, 'voice', dir, [first]).commit, second);
+  assert.throws(() => pack(first, 'voice', dir, [second]));
 });
 
 test('server checks pin, paths, names and manifests before writing files', (t) => {
